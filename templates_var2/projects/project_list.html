@@ -12,7 +12,7 @@
 <div class="project-container">
     <div class="project-header">
         <h2 class="project-title">Актуальные проекты</h2>
-        {% if projects %}
+        {% if projects and user.is_authenticated %}
             <a href="/projects/create-project" class="black-button">+ Создать проект</a>
         {% endif %}
     </div>
@@ -22,7 +22,11 @@
         {% for project in page_obj %}
         {% include 'includes/project-card.html' %}
         {% empty %}
-        {% include 'includes/empty-project-card.html' with empty_title="Пока нет проектов" empty_message="Создавайте проекты и делитесь ими с другими пользователями!" button_link="/projects/create-project" button_text="+ Создать проект" %}
+        {% if user.is_authenticated %}
+            {% include 'includes/empty-project-card.html' with empty_title="Пока нет проектов" empty_message="Создавайте проекты и делитесь ими с другими пользователями!" button_link="/projects/create-project" button_text="+ Создать проект" %}
+        {% else %}
+            {% include 'includes/empty-project-card.html' with empty_title="Пока нет проектов" empty_message="Войдите, чтобы создать проект или присоединиться к команде." %}
+        {% endif %}
         {% endfor %}
     </div>
     {% if page_obj.has_other_pages %}
@@ -42,7 +46,6 @@
         {% endif %}
     </div>
     {% endif %}
-    {% include 'includes/project-fav-toggle.js' %}
 </div>
 
 {% endblock %}
