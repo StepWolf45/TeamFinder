@@ -1,14 +1,21 @@
 services:
   db:
     image: postgres:16
-    env_file:
-      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-team_finder}
+      POSTGRES_USER: ${POSTGRES_USER:-team_finder}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-team_finder}
     container_name: teamfinder_db
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5436}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
 volumes:
   postgres_data:
