@@ -82,10 +82,23 @@
         </div>
     </div>
 
-    <h3>Проекты ({{ user.owned_projects.all|length }})</h3>
+    <div class="profile-project-tabs" role="tablist" aria-label="Проекты пользователя">
+        <a href="?tab=owned"
+           class="profile-project-tab {% if active_tab == 'owned' %}active{% endif %}"
+           role="tab"
+           aria-selected="{% if active_tab == 'owned' %}true{% else %}false{% endif %}">
+            Мои проекты ({{ user.owned_projects.all|length }})
+        </a>
+        <a href="?tab=participating"
+           class="profile-project-tab {% if active_tab == 'participating' %}active{% endif %}"
+           role="tab"
+           aria-selected="{% if active_tab == 'participating' %}true{% else %}false{% endif %}">
+            Участвую ({{ user.participated_projects.all|length }})
+        </a>
+    </div>
 
     <div class="collapsed-project-grid">
-        {% for project in user.owned_projects.all %}
+        {% for project in projects %}
         <div class="collapsed-project-card">
             <div class="collapsed-project-card-header">
                 <h4><a href="/projects/{{ project.id }}">{{ project.name }}</a></h4>
@@ -124,7 +137,11 @@
             </div>
         </div>
         {% empty %}
-        <p>Пока нет проектов</p>
+        {% if active_tab == 'participating' %}
+        <p>Пользователь пока не участвует в проектах</p>
+        {% else %}
+        <p>Пока нет созданных проектов</p>
+        {% endif %}
         {% endfor %}
     </div>
 </div>

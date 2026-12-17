@@ -70,10 +70,26 @@ def change_password(request):
 @ensure_csrf_cookie
 def user_detail(request, pk):
     profile = get_object_or_404(
-        User.objects.prefetch_related("skills", "owned_projects__participants"),
+        User.objects.prefetch_related(
+            "skills",
+            "owned_projects__participants",
+            "participated_projects__participants",
+        ),
         pk=pk,
     )
-    return render(request, "users/user-details.html", {"user": profile})
+    active_tab = request.GET.get("tab", "owned")
+    if active_tab not in {"owned", "participating"}:
+        active_tab = "owned"
+    projects = (
+        profile.participated_projects.all()
+        if active_tab == "participating"
+        else profile.owned_projects.all()
+    )
+    return render(
+        request,
+        "users/user-details.html",
+        {"user": profile, "projects": projects, "active_tab": active_tab},
+    )
 
 
 def participant_list(request):
