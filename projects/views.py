@@ -4,8 +4,15 @@ from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status as api_status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import (
+    AllowAny,
+    BasePermission,
+    IsAdminUser,
+    IsAuthenticated,
+)
 from rest_framework.response import Response
 
 from .forms import ProjectForm
@@ -15,6 +22,100 @@ from .serializers import (
     ProjectSerializer,
     ProjectStatusSerializer,
 )
+
+
+class IsOwnerOrStaff(BasePermission):
+    def has_object_permission(self, request, view, obj):
+        return request.user.is_staff or obj.owner_id == request.user.id
+
+
+class ProjectPagination(PageNumberPagination):
+    page_size = 12
+
+
+class ProjectViewSet(viewsets.ModelViewSet):
+    queryset = Project.objects.select_related("owner").prefetch_related("participants")
+    serializer_class = ProjectSerializer
+    pagination_class = ProjectPagination
+
+    def get_permissions(self):
+        if self.action == "destroy":
+            permissions = [IsAdminUser()]
+        elif self.action in {"update", "partial_update"}:
+            permissions = [IsAuthenticated(), IsOwnerOrStaff()]
+        elif self.action in {"create", "complete", "toggle_participate"}:
+            permissions = [IsAuthenticated()]
+        else:
+            permissions = [AllowAny()]
+        return permissions
+
+    def perform_create(self, serializer):
+        project = serializer.save(owner=self.request.user)
+        project.participants.add(self.request.user)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated])
+    def complete(self, request, pk=None):
+        project = self.get_object()
+        if request.user != project.owner:
+            return Response(
+                {"status": "error", "message": "Недостаточно прав."},
+                status=api_status.HTTP_403_FORBIDDEN,
+            )
+        if project.status != Project.Status.OPEN:
+            return Response(
+                {"status": "error", "message": "Проект уже завершён."},
+                status=api_status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = ProjectStatusSerializer(
+            project,
+            data={"status": Project.Status.CLOSED},
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(
+            {"status": "ok", "project_status": serializer.data["status"]}
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="toggle-participate",
+        permission_classes=[IsAuthenticated],
+    )
+    def toggle_participate(self, request, pk=None):
+        project = self.get_object()
+        if request.user == project.owner:
+            return Response(
+                {"status": "error", "message": "Автор уже участвует в проекте."},
+                status=api_status.HTTP_400_BAD_REQUEST,
+            )
+        participating = project.participants.filter(pk=request.user.pk).exists()
+        if participating:
+            project.participants.remove(request.user)
+        else:
+            if project.status != Project.Status.OPEN:
+                return Response(
+                    {
+                        "status": "error",
+                        "message": "Нельзя присоединиться к завершённому проекту.",
+                    },
+                    status=api_status.HTTP_400_BAD_REQUEST,
+                )
+            project.participants.add(request.user)
+        participating = not participating
+        payload = ProjectParticipationSerializer(
+            {
+                "status": "ok",
+                "participant": participating,
+                "participating": participating,
+                "participants_count": project.participants.count(),
+            }
+        ).data
+        return Response(payload)
+
+
+project_detail_api = ProjectViewSet.as_view({"get": "retrieve"})
 
 
 def project_list(request):
@@ -29,18 +130,14 @@ def project_list(request):
 
 
 @ensure_csrf_cookie
-@api_view(["GET"])
-@permission_classes([AllowAny])
 def project_detail(request, pk):
+    if request.GET.get("format") == "json":
+        return project_detail_api(request, pk=pk)
     project = get_object_or_404(
         Project.objects.select_related("owner").prefetch_related("participants"),
         pk=pk,
     )
-    if request.query_params.get("format") == "json":
-        return Response(ProjectSerializer(project).data)
-    return render(
-        request._request, "projects/project-details.html", {"project": project}
-    )
+    return render(request, "projects/project-details.html", {"project": project})
 
 
 @login_required
@@ -73,61 +170,3 @@ def _project_form(request, project=None):
         "projects/create-project.html",
         {"form": form, "is_edit": is_edit, "project": project},
     )
-
-
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
-def project_complete(request, pk):
-    project = get_object_or_404(Project, pk=pk)
-    if request.user != project.owner:
-        return Response(
-            {"status": "error", "message": "Недостаточно прав."},
-            status=api_status.HTTP_403_FORBIDDEN,
-        )
-    if project.status != Project.Status.OPEN:
-        return Response(
-            {"status": "error", "message": "Проект уже завершён."},
-            status=api_status.HTTP_400_BAD_REQUEST,
-        )
-    serializer = ProjectStatusSerializer(
-        project,
-        data={"status": Project.Status.CLOSED},
-        partial=True,
-    )
-    serializer.is_valid(raise_exception=True)
-    serializer.save()
-    return Response({"status": "ok", "project_status": serializer.data["status"]})
-
-
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
-def project_toggle_participate(request, pk):
-    project = get_object_or_404(Project, pk=pk)
-    if request.user == project.owner:
-        return Response(
-            {"status": "error", "message": "Автор уже участвует в проекте."},
-            status=api_status.HTTP_400_BAD_REQUEST,
-        )
-    participating = project.participants.filter(pk=request.user.pk).exists()
-    if participating:
-        project.participants.remove(request.user)
-    else:
-        if project.status != Project.Status.OPEN:
-            return Response(
-                {
-                    "status": "error",
-                    "message": "Нельзя присоединиться к завершённому проекту.",
-                },
-                status=api_status.HTTP_400_BAD_REQUEST,
-            )
-        project.participants.add(request.user)
-    participating = not participating
-    payload = ProjectParticipationSerializer(
-        {
-            "status": "ok",
-            "participant": participating,
-            "participating": participating,
-            "participants_count": project.participants.count(),
-        }
-    ).data
-    return Response(payload)

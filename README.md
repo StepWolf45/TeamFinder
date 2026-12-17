@@ -78,6 +78,7 @@ python manage.py createsuperuser
 
 ## Основные маршруты
 
+- `/api/projects/` — CRUD и действия проектов через DRF `ProjectViewSet`;
 - `/projects/list/` — список проектов;
 - `/projects/create-project/` — создание проекта;
 - `/projects/<id>/` — страница проекта;
