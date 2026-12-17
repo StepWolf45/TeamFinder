@@ -81,6 +81,7 @@ python manage.py createsuperuser
 - `/projects/list/` — список проектов;
 - `/projects/create-project/` — создание проекта;
 - `/projects/<id>/` — страница проекта;
+- `/projects/<id>/?format=json` — JSON-представление проекта через DRF-сериализатор;
 - `/users/list/` — участники и фильтр `?skill=<название>`;
 - `/users/<id>/` — профиль и управление навыками;
 - `/users/register/`, `/users/login/` — регистрация и вход;

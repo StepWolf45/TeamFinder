@@ -8,6 +8,11 @@ from django.views.decorators.http import require_POST
 
 from .forms import ProjectForm
 from .models import Project
+from .serializers import (
+    ProjectCompleteSerializer,
+    ProjectParticipationSerializer,
+    ProjectSerializer,
+)
 
 
 def project_list(request):
@@ -27,6 +32,8 @@ def project_detail(request, pk):
         Project.objects.select_related("owner").prefetch_related("participants"),
         pk=pk,
     )
+    if request.GET.get("format") == "json":
+        return JsonResponse(ProjectSerializer(project).data)
     return render(request, "projects/project-details.html", {"project": project})
 
 
@@ -76,7 +83,10 @@ def project_complete(request, pk):
         )
     project.status = Project.Status.CLOSED
     project.save(update_fields=("status",))
-    return JsonResponse({"status": "ok", "project_status": Project.Status.CLOSED})
+    payload = ProjectCompleteSerializer(
+        {"status": "ok", "project_status": project.status}
+    ).data
+    return JsonResponse(payload)
 
 
 @login_required
@@ -102,11 +112,12 @@ def project_toggle_participate(request, pk):
             )
         project.participants.add(request.user)
     participating = not participating
-    return JsonResponse(
+    payload = ProjectParticipationSerializer(
         {
             "status": "ok",
             "participant": participating,
             "participating": participating,
             "participants_count": project.participants.count(),
         }
-    )
+    ).data
+    return JsonResponse(payload)
