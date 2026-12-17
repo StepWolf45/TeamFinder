@@ -25,9 +25,10 @@ class ProjectSerializer(serializers.ModelSerializer):
         )
 
 
-class ProjectCompleteSerializer(serializers.Serializer):
-    status = serializers.CharField()
-    project_status = serializers.ChoiceField(choices=Project.Status.choices)
+class ProjectStatusSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Project
+        fields = ("status",)
 
 
 class ProjectParticipationSerializer(serializers.Serializer):

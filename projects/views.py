@@ -1,17 +1,19 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_POST
+from rest_framework import status as api_status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
 
 from .forms import ProjectForm
 from .models import Project
 from .serializers import (
-    ProjectCompleteSerializer,
     ProjectParticipationSerializer,
     ProjectSerializer,
+    ProjectStatusSerializer,
 )
 
 
@@ -27,14 +29,18 @@ def project_list(request):
 
 
 @ensure_csrf_cookie
+@api_view(["GET"])
+@permission_classes([AllowAny])
 def project_detail(request, pk):
     project = get_object_or_404(
         Project.objects.select_related("owner").prefetch_related("participants"),
         pk=pk,
     )
-    if request.GET.get("format") == "json":
-        return JsonResponse(ProjectSerializer(project).data)
-    return render(request, "projects/project-details.html", {"project": project})
+    if request.query_params.get("format") == "json":
+        return Response(ProjectSerializer(project).data)
+    return render(
+        request._request, "projects/project-details.html", {"project": project}
+    )
 
 
 @login_required
@@ -69,46 +75,50 @@ def _project_form(request, project=None):
     )
 
 
-@login_required
-@require_POST
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def project_complete(request, pk):
     project = get_object_or_404(Project, pk=pk)
     if request.user != project.owner:
-        return JsonResponse(
-            {"status": "error", "message": "Недостаточно прав."}, status=403
+        return Response(
+            {"status": "error", "message": "Недостаточно прав."},
+            status=api_status.HTTP_403_FORBIDDEN,
         )
     if project.status != Project.Status.OPEN:
-        return JsonResponse(
-            {"status": "error", "message": "Проект уже завершён."}, status=400
+        return Response(
+            {"status": "error", "message": "Проект уже завершён."},
+            status=api_status.HTTP_400_BAD_REQUEST,
         )
-    project.status = Project.Status.CLOSED
-    project.save(update_fields=("status",))
-    payload = ProjectCompleteSerializer(
-        {"status": "ok", "project_status": project.status}
-    ).data
-    return JsonResponse(payload)
+    serializer = ProjectStatusSerializer(
+        project,
+        data={"status": Project.Status.CLOSED},
+        partial=True,
+    )
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response({"status": "ok", "project_status": serializer.data["status"]})
 
 
-@login_required
-@require_POST
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def project_toggle_participate(request, pk):
     project = get_object_or_404(Project, pk=pk)
     if request.user == project.owner:
-        return JsonResponse(
+        return Response(
             {"status": "error", "message": "Автор уже участвует в проекте."},
-            status=400,
+            status=api_status.HTTP_400_BAD_REQUEST,
         )
     participating = project.participants.filter(pk=request.user.pk).exists()
     if participating:
         project.participants.remove(request.user)
     else:
         if project.status != Project.Status.OPEN:
-            return JsonResponse(
+            return Response(
                 {
                     "status": "error",
                     "message": "Нельзя присоединиться к завершённому проекту.",
                 },
-                status=400,
+                status=api_status.HTTP_400_BAD_REQUEST,
             )
         project.participants.add(request.user)
     participating = not participating
@@ -120,4 +130,4 @@ def project_toggle_participate(request, pk):
             "participants_count": project.participants.count(),
         }
     ).data
-    return JsonResponse(payload)
+    return Response(payload)
